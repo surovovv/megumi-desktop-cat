@@ -153,11 +153,11 @@ class SettingsDialog(QDialog):
         grid = QGridLayout()
         self.buttons = QButtonGroup(self)
         self.skins = {}
+        self.outfit_atlas = cat.outfit_atlas
         for index, (key, title) in enumerate(SKINS.items()):
             button = QToolButton()
             button.setText(title)
             button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-            button.setIcon(QIcon(cat.atlases[key].copy(0, 104, 52, 52)))
             button.setIconSize(QSize(78, 78))
             button.setCheckable(True)
             self.buttons.addButton(button)
@@ -166,6 +166,11 @@ class SettingsDialog(QDialog):
             button.setFixedSize(134, 120)
             grid.addWidget(button, index//3, index%3)
         layout.addLayout(grid)
+        self.hat = QCheckBox('Новогодняя шапочка')
+        self.hat.setChecked(cat.hat)
+        self.hat.toggled.connect(self.update_previews)
+        self.update_previews(cat.hat)
+        layout.addWidget(self.hat)
         self.auto_run = QCheckBox('Самостоятельно гулять и бегать по экрану')
         self.auto_run.setChecked(cat.auto_run)
         layout.addWidget(self.auto_run)
@@ -179,6 +184,11 @@ class SettingsDialog(QDialog):
         actions.rejected.connect(self.reject)
         layout.addWidget(actions)
         self.name.selectAll()
+
+    def update_previews(self, hat):
+        for button, key in self.skins.items():
+            atlas = self.outfit_atlas(key, hat)
+            button.setIcon(QIcon(atlas.copy(0, 104, 52, 52)))
 
     def accept(self):
         try:
@@ -204,6 +214,7 @@ class Kitten(QWidget):
         if self.skin not in SKINS:
             self.skin = 'kitten'
         self.auto_run = self.settings.value('autoRun', True, type=bool)
+        self.hat = self.settings.value('santaHat', True, type=bool)
         self.dialog = None
         self.started = monotonic()
         self.next_trip = self.started + uniform(6, 14)
@@ -271,8 +282,13 @@ class Kitten(QWidget):
         menu.addSeparator()
         menu.addAction('Уложить спать', self.sleep)
 
+    def outfit_atlas(self, key, hat):
+        atlas = self.atlases[key]
+        height = atlas.height()//2
+        return atlas.copy(0, height if hat else 0, atlas.width(), height)
+
     def apply_skin(self):
-        atlas = self.atlases[self.skin]
+        atlas = self.outfit_atlas(self.skin, self.hat)
         if atlas.isNull():
             raise RuntimeError(f'Не найден {self.skin}.png')
         self.frames = [[atlas.copy(i*52, row*52, 52, 52) for i in range(8)]
@@ -308,9 +324,11 @@ class Kitten(QWidget):
             self.name = dialog.name.text().strip() or 'Котёнок'
             self.skin = dialog.skins[dialog.buttons.checkedButton()]
             self.auto_run = dialog.auto_run.isChecked()
+            self.hat = dialog.hat.isChecked()
             self.settings.setValue('name', self.name)
             self.settings.setValue('skin', self.skin)
             self.settings.setValue('autoRun', self.auto_run)
+            self.settings.setValue('santaHat', self.hat)
             self.settings.sync()
             self.apply_skin()
             self.tray.setIcon(self.windowIcon())

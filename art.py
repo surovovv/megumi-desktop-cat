@@ -15,7 +15,43 @@ eye = '#392333'
 green = '#9cc88a'
 
 
-def draw(pose, frame, gaze, head_only=False, rear=False):
+def santa_hat(head, frame):
+    """Keep the brim on the forehead and let the pom-pom lag behind the ears."""
+    result = Image.new("RGBA", head.size)
+    result.alpha_composite(head, (0, 4))
+    d = ImageDraw.Draw(result)
+    red = '#e5283d'
+    crimson = '#ab1837'
+    snow = '#fffdf5'
+    lilac = '#cecce3'
+    d.polygon([(9,12),(12,7),(16,3),(20,1),(24,0),(29,1),(34,4),
+               (37,8),(37,11),(32,11),(29,9),(30,12)], fill=ink)
+    d.polygon([(11,11),(14,7),(18,3),(24,1),(28,2),(33,5),(36,9),
+               (35,10),(30,8),(27,7),(28,11)], fill=crimson)
+    d.polygon([(12,10),(15,6),(20,3),(24,2),(28,3),(32,5),(34,8),
+               (28,6),(25,6),(26,10)], fill=red)
+    d.line([(15,7),(20,4),(24,3),(27,4)],fill='#ff7474',width=2)
+    d.line([(26,5),(22,7),(22,9)],fill=crimson)
+    d.line([(28,6),(30,7),(32,7)],fill='#ff5256')
+    # Scalloped fur trim.
+    d.polygon([(8,11),(12,9),(16,8),(23,8),(30,9),(34,11),(35,14),
+               (33,16),(29,16),(25,14),(17,14),(12,16),(9,16),(7,14)], fill=ink)
+    d.polygon([(9,12),(13,10),(17,9),(24,9),(30,10),(33,12),(33,14),
+               (31,15),(26,13),(16,13),(11,15),(9,14)],fill=lilac)
+    d.polygon([(9,12),(13,10),(17,9),(24,9),(30,10),(32,12),(31,13),
+               (25,12),(17,12),(11,14),(9,13)], fill=snow)
+    for x,y in [(12,11),(17,10),(23,11),(29,11)]:
+        d.rectangle((x,y,x+1,y+1),fill='#eceaf6')
+    x = 36 + (0,0,1,1,0,-1,-1,0)[frame]
+    y = 9 + (0,1,1,0,0,-1,-1,0)[frame]
+    d.ellipse((x-4,y-4,x+4,y+4),fill=ink)
+    d.ellipse((x-3,y-3,x+3,y+3),fill=lilac)
+    d.ellipse((x-3,y-3,x+2,y+1),fill=snow)
+    d.point((x-1,y-2),fill='#ffffff')
+    return result
+
+
+def draw(pose, frame, gaze, head_only=False, rear=False, *, hat=False):
     image = Image.new("RGBA", (52, 52))
     d = ImageDraw.Draw(image)
     def poly(color, *points):
@@ -119,7 +155,7 @@ def draw(pose, frame, gaze, head_only=False, rear=False):
                 line(stripe,(x,y),(x-side*5,y+2),(x-side*7,y+2))
                 line(stripe,(x,y+1),(x-side*5,y+3))
         poly(orange,(12,25),(22,27),(32,25),(28,30),(16,30))
-        return head
+        return santa_hat(head, frame) if hat else head
     turn = -3 if head_only and gaze[0] < 0 else 0
     poly(shade,(7,24),(12,22),(17,22),(22,20),(26,22),(32,22),(37,25),(34,29),(27,31),(16,31),(10,29))
     poly(cream,(7,24),(11,22),(16,22),(20,20),(24,20),(28,22),(33,22),(37,24),(34,27),(27,30),(16,30),(10,27))
@@ -165,6 +201,9 @@ def draw(pose, frame, gaze, head_only=False, rear=False):
     if washing and frame in (2,3,4):
         box(rose,21,27,3,2)
         box(pink,22,28,2)
+    if hat:
+        head = santa_hat(head, frame)
+        dy = max(0, dy-3)
     if head_only:
         return head
     image.alpha_composite(head,(dx,dy))
@@ -218,7 +257,7 @@ def draw(pose, frame, gaze, head_only=False, rear=False):
     return image
 
 
-def moving(frame, running, facing):
+def moving(frame, running, facing, *, hat=False):
     """Draw a full-size head over a hand-animated gait, without resampling."""
     image = Image.new("RGBA", (52, 52))
     d = ImageDraw.Draw(image)
@@ -306,13 +345,15 @@ def moving(frame, running, facing):
             if rear:
                 d.line([(x-i*3,y+1),(x,y+3)],fill=stripe,width=2)
 
-    head = draw('alert', frame, (-1 if side else 0, 0), head_only=True, rear=rear)
+    head = draw('alert', frame, (-1 if side else 0, 0), head_only=True, rear=rear, hat=hat)
     if side:
         # A small forward lean and a delayed dip at the landing.
         head_y = (3,2,0,0,1,2,3,3)[frame] if running else 2-lift
+        if hat:
+            head_y = max(0, head_y-1)
         image.alpha_composite(head,(0, head_y))
     else:
-        image.alpha_composite(head,(sway, y-31))
+        image.alpha_composite(head,(sway, max(0,y-32) if hat else y-31))
     return image
 
 
@@ -327,23 +368,33 @@ palettes = {
 }
 
 
-poses = ['idle','blink','alert','crouch','jump','drowsy','sleep','wash','look','pet','drag']
-atlas = Image.new('RGBA',(52*8,52*(len(poses)+15)))
-for row, pose in enumerate(poses):
-    for frame in range(8):
-        atlas.alpha_composite(draw(pose,frame,(0,-1 if pose=='look' else 0)),(frame*52,row*52))
-for index, gaze in enumerate([(x,y) for y in (-1,0,1) for x in (-1,0,1)]):
-    if gaze == (0,0):
-        continue
-    for frame in range(8):
-        atlas.alpha_composite(draw('alert',frame,gaze),(frame*52,(11+index-(index>4))*52))
-for gait, running in enumerate((False, True)):
-    for direction, facing in enumerate(('left','down','up')):
+def build_atlas(hat):
+    poses = ['idle','blink','alert','crouch','jump','drowsy','sleep','wash','look','pet','drag']
+    atlas = Image.new('RGBA',(52*8,52*26))
+    for row, pose in enumerate(poses):
         for frame in range(8):
-            row = 19 + gait*3 + direction
-            atlas.alpha_composite(moving(frame,running,facing),(frame*52,row*52))
-for frame in range(8):
-    atlas.alpha_composite(draw('swat',frame,(-1,0)),(frame*52,25*52))
+            gaze = (0,-1 if pose=='look' else 0)
+            atlas.alpha_composite(draw(pose,frame,gaze,hat=hat),(frame*52,row*52))
+    for index, gaze in enumerate([(x,y) for y in (-1,0,1) for x in (-1,0,1)]):
+        if gaze == (0,0):
+            continue
+        for frame in range(8):
+            atlas.alpha_composite(draw('alert',frame,gaze,hat=hat),(frame*52,(11+index-(index>4))*52))
+    for gait, running in enumerate((False, True)):
+        for direction, facing in enumerate(('left','down','up')):
+            for frame in range(8):
+                row = 19 + gait*3 + direction
+                atlas.alpha_composite(moving(frame,running,facing,hat=hat),(frame*52,row*52))
+    for frame in range(8):
+        atlas.alpha_composite(draw('swat',frame,(-1,0),hat=hat),(frame*52,25*52))
+    return atlas
+
+
+# The upper half is the original outfit, the lower half has the holiday hat.
+plain = build_atlas(False)
+atlas = Image.new('RGBA',(plain.width,plain.height*2))
+atlas.alpha_composite(plain)
+atlas.alpha_composite(build_atlas(True),(0,plain.height))
 for key, palette in palettes.items():
     mapping = {ImageColor.getrgb(old): ImageColor.getrgb(new)
                for old,new in zip(palettes['ginger'],palette)}
